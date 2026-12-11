@@ -63,7 +63,7 @@ Summary: PostgreSQL client programs
 Name: postgresql
 %global majorversion 9.2
 Version: 9.2.24
-Release: 10%{?dist}
+Release: 10.1%{?dist}
 
 # The PostgreSQL license is very similar to other MIT licenses, but the OSI
 # recognizes it as an independent license, so we do as well.
@@ -172,6 +172,49 @@ Patch22: postgresql-CVE-2023-5869.patch
 Patch100: CVE-2024-7348.patch
 Patch101: CVE-2024-10979-part1.patch
 Patch102: CVE-2024-10979-part2.patch
+Patch103: CVE-2021-23214.patch
+Patch104: CVE-2021-23222.patch
+Patch105: CVE-2024-10977.patch
+Patch106: CVE-2026-6477.patch
+Patch107: CVE-2026-6478.patch
+Patch108: CVE-2026-116314.patch
+Patch109: CVE-2025-1094.patch
+Patch110: CVE-2025-4207.patch
+Patch111: CVE-2020-14350.patch
+Patch112: CVE-2022-2625.patch
+Patch113: CVE-2023-2454.patch
+Patch114: CVE-2023-39417.patch
+Patch115: CVE-2026-120153.patch
+Patch116: CVE-2026-2004.patch
+Patch117: CVE-2026-116316.patch
+Patch118: CVE-2026-18447.patch
+Patch119: CVE-2026-2003.patch
+Patch120: CVE-2026-14679.patch
+Patch121: CVE-2026-14680.patch
+Patch122: CVE-2026-120151.patch
+Patch123: CVE-2026-116303.patch
+Patch124: CVE-2026-116321.patch
+Patch125: CVE-2026-116331.patch
+Patch126: CVE-2026-14669.patch
+Patch127: CVE-2026-18024.patch
+Patch128: CVE-2026-2005.patch
+Patch129: CVE-2026-6637.patch
+Patch130: CVE-2026-14662.patch
+Patch131: CVE-2026-15742.patch
+Patch132: CVE-2026-120147.patch
+Patch133: CVE-2026-6474.patch
+Patch134: CVE-2026-14678.patch
+Patch135: CVE-2026-14670.patch
+Patch136: CVE-2026-116309.patch
+Patch137: CVE-2026-116320.patch
+Patch138: CVE-2026-116319.patch
+Patch139: CVE-2026-116307.patch
+Patch140: CVE-2026-116323.patch
+Patch141: CVE-2026-16239.patch
+Patch142: CVE-2026-116332.patch
+Patch143: CVE-2026-116306.patch
+Patch144: CVE-2026-120141.patch
+Patch145: CVE-2026-120139.patch
 
 BuildRequires: perl(ExtUtils::MakeMaker) glibc-devel bison flex gawk help2man
 BuildRequires: perl(ExtUtils::Embed), perl-devel
@@ -422,6 +465,49 @@ benchmarks.
 %patch100 -p1
 %patch101 -p1
 %patch102 -p1
+%patch103 -p1
+%patch104 -p1
+%patch105 -p1
+%patch106 -p1
+%patch107 -p1
+%patch108 -p1
+%patch109 -p1
+%patch110 -p1
+%patch111 -p1
+%patch112 -p1
+%patch113 -p1
+%patch114 -p1
+%patch115 -p1
+%patch116 -p1
+%patch117 -p1
+%patch118 -p1
+%patch119 -p1
+%patch120 -p1
+%patch121 -p1
+%patch122 -p1
+%patch123 -p1
+%patch124 -p1
+%patch125 -p1
+%patch126 -p1
+%patch127 -p1
+%patch128 -p1
+%patch129 -p1
+%patch130 -p1
+%patch131 -p1
+%patch132 -p1
+%patch133 -p1
+%patch134 -p1
+%patch135 -p1
+%patch136 -p1
+%patch137 -p1
+%patch138 -p1
+%patch139 -p1
+%patch140 -p1
+%patch141 -p1
+%patch142 -p1
+%patch143 -p1
+%patch144 -p1
+%patch145 -p1
 
 # We used to run autoconf here, but there's no longer any real need to,
 # since Postgres ships with a reasonably modern configure script.
@@ -1219,6 +1305,51 @@ fi
 %endif
 
 %changelog
+* Fri Dec 11 2026 Jeff Uphoff <juphoff@ciq.com> - 9.2.24-10.1
+- Fix CVE-2021-23214
+- Fix CVE-2021-23222
+- Fix CVE-2024-10977
+- Fix CVE-2026-6477
+- Fix CVE-2026-6478
+- Fix CVE-2026-116314
+- Fix CVE-2025-1094
+- Fix CVE-2025-4207
+- Fix CVE-2020-14350
+- Fix CVE-2022-2625
+- Fix CVE-2023-2454
+- Fix CVE-2023-39417
+- Fix CVE-2026-120153
+- Fix CVE-2026-2004
+- Fix CVE-2026-116316
+- Fix CVE-2026-18447
+- Fix CVE-2026-2003
+- Fix CVE-2026-14679
+- Fix CVE-2026-14680
+- Fix CVE-2026-120151
+- Fix CVE-2026-116303
+- Fix CVE-2026-116321
+- Fix CVE-2026-116331
+- Fix CVE-2026-14669
+- Fix CVE-2026-18024
+- Fix CVE-2026-2005
+- Fix CVE-2026-6637 and CVE-2026-14671
+- Fix CVE-2026-14662
+- Fix CVE-2026-15742
+- Fix CVE-2026-120147
+- Fix CVE-2026-6474
+- Fix CVE-2026-14678
+- Fix CVE-2026-14670
+- Fix CVE-2026-116309
+- Fix CVE-2026-116320
+- Fix CVE-2026-116319
+- Fix CVE-2026-116307
+- Fix CVE-2026-116323
+- Fix CVE-2026-16239
+- Fix CVE-2026-116332
+- Fix CVE-2026-116306
+- Fix CVE-2026-120141
+- Fix CVE-2026-120139
+
 * Fri Jan 03 2025 Matt Hink <mhink@ciq.com> - 9.2.24-10
 - Fix CVE-2024-7348
 - Fix CVE-2024-10979
