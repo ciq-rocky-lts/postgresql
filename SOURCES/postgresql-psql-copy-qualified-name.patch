@@ -1,0 +1,321 @@
+From: Jeff Uphoff <juphoff@ciq.com>
+Subject: psql: don't take a qualified name's last part for a COPY keyword
+
+The CVE-2026-6464 fix (upstream commit 5c51ae455) records COPY, FROM
+and STDIN/STDOUT among the first words of each statement and treats
+the first FROM as the FROM clause.  An unquoted keyword used as the
+last part of a qualified table name, as in
+
+    COPY public.from FROM STDIN;
+
+was therefore taken for the clause, the command was not counted, and
+psql aborted the connection on the server's legitimate COPY_IN
+response.  Earlier releases ran this statement without trouble.
+
+Have the lexer remember where the last "." ended and count the
+whitespace and comment bytes it echoes after it; a word that follows
+the "." with nothing else in between is part of a qualified name and is
+not recorded as a keyword.  Comments are handled by the lexer's own
+rules, so nesting and overlapping delimiters cannot mislead it.  The
+newline the main loop adds between input lines (and removes again
+before a line holding only a backslash command) is counted at the start
+of each psql_scan() call, so a qualified name may continue on the next
+line; any other change to the query buffer forgets the ".".  Add
+regression coverage.  Upstream's scanner has the same behaviour; this
+goes beyond the upstream fix.
+
+diff --git a/src/bin/psql/psqlscan.l b/src/bin/psql/psqlscan.l
+index 4ee1817..e99d1ac 100644
+--- a/src/bin/psql/psqlscan.l
++++ b/src/bin/psql/psqlscan.l
+@@ -101,6 +101,11 @@ typedef struct PsqlScanStateData
+ 	int			copy_stdin_count;	/* number of COPY FROM STDIN commands */
+ 	int			init_idents_count;	/* # identifiers since start of statement */
+ 	char		init_idents[8]; /* records the first few identifiers */
++	int			dot_end;		/* output_buf length just after the last ".",
++								 * or -1 */
++	int			dot_skipped;	/* whitespace and comment bytes since then */
++	int			scan_end_len;	/* output_buf length when psql_scan last
++								 * returned */
+ } PsqlScanStateData;
+ 
+ static PsqlScanState cur_state;	/* current state while active */
+@@ -137,6 +142,13 @@ static void psqlscan_track_identifier(PsqlScanState state,
+ 									  const char *identifier);
+ 
+ #define ECHO emit(yytext, yyleng)
++/* ECHO for whitespace and comments, which may separate "." from a name */
++#define ECHO_SKIPPED \
++	do { \
++		int			skip_start_ = output_buf->len; \
++		ECHO; \
++		cur_state->dot_skipped += output_buf->len - skip_start_; \
++	} while (0)
+ 
+ %}
+ 
+@@ -428,7 +440,7 @@ other			.
+ 					 * behavior.
+ 					 */
+ 					if (!(output_buf->len == 0 || yytext[0] == '-'))
+-						ECHO;
++						ECHO_SKIPPED;
+ 				}
+ 
+ {xcstart}		{
+@@ -436,14 +448,14 @@ other			.
+ 					BEGIN(xc);
+ 					/* Put back any characters past slash-star; see above */
+ 					yyless(2);
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ <xc>{xcstart}	{
+ 					cur_state->xcdepth++;
+ 					/* Put back any characters past slash-star; see above */
+ 					yyless(2);
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ <xc>{xcstop}	{
+@@ -453,19 +465,19 @@ other			.
+ 					}
+ 					else
+ 						cur_state->xcdepth--;
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ <xc>{xcinside}	{
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ <xc>{op_chars}	{
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ <xc>\*+			{
+-					ECHO;
++					ECHO_SKIPPED;
+ 				}
+ 
+ {xbstart}		{
+@@ -681,6 +693,7 @@ other			.
+ 						if (psqlscan_is_copy_from_stdin(cur_state))
+ 							cur_state->copy_stdin_count++;
+ 						cur_state->init_idents_count = 0;
++						cur_state->dot_end = -1;
+ 						/* Terminate lexing temporarily */
+ 						return LEXRES_SEMI;
+ 					}
+@@ -701,6 +714,7 @@ other			.
+ 						if (psqlscan_is_copy_from_stdin(cur_state))
+ 							cur_state->copy_stdin_count++;
+ 						cur_state->init_idents_count = 0;
++						cur_state->dot_end = -1;
+ 					}
+ 				}
+ 
+@@ -778,6 +792,12 @@ other			.
+ 
+ {self}			{
+ 					ECHO;
++					/* Remember a "." so that a name after it isn't a keyword */
++					if (yytext[0] == '.')
++					{
++						cur_state->dot_end = output_buf->len;
++						cur_state->dot_skipped = 0;
++					}
+ 				}
+ 
+ {operator}		{
+@@ -1223,7 +1243,20 @@ psqlscan_track_identifier(PsqlScanState state, const char *identifier)
+ 	/* Record initial keywords if init_idents_count is small enough */
+ 	if (state->init_idents_count < lengthof(state->init_idents))
+ 	{
+-		if (pg_strcasecmp(identifier, "copy") == 0 ||
++		/*
++		 * A word that follows a "." is a component of a qualified name, as
++		 * in COPY public.from FROM STDIN, not a keyword; leave '\0' for it.
++		 * The lexer records where the last "." ended in output_buf and counts
++		 * the whitespace and comment bytes echoed since, so the word follows
++		 * the "." directly if nothing else was echoed in between.
++		 */
++		bool		qualified = (state->dot_end >= 0 &&
++								 output_buf->len - state->dot_end ==
++								 state->dot_skipped);
++
++		if (qualified)
++			;
++		else if (pg_strcasecmp(identifier, "copy") == 0 ||
+ 			pg_strcasecmp(identifier, "from") == 0 ||
+ 			pg_strcasecmp(identifier, "stdin") == 0 ||
+ 			pg_strcasecmp(identifier, "stdout") == 0)
+@@ -1232,6 +1265,7 @@ psqlscan_track_identifier(PsqlScanState state, const char *identifier)
+ 		/* For other keywords or identifiers, leave '\0' in the array entry */
+ 		state->init_idents_count++;
+ 	}
++	state->dot_end = -1;
+ }
+ 
+ /*
+@@ -1350,11 +1384,31 @@ psql_scan(PsqlScanState state,
+ 
+ 	BEGIN(state->start_state);
+ 
++	/*
++	 * Between calls the main loop adds a newline to query_buf before each
++	 * new input line, and takes it off again when the line holds only a
++	 * backslash command.  Count that newline as whitespace after a
++	 * qualifying "."; any other change to query_buf forgets the ".".
++	 */
++	if (state->dot_end >= 0)
++	{
++		int			delta = query_buf->len - state->scan_end_len;
++
++		if (delta == 1 && query_buf->data[query_buf->len - 1] == '\n')
++			state->dot_skipped++;
++		else if (delta == -1 && state->dot_skipped > 0 &&
++				 query_buf->len >= state->dot_end)
++			state->dot_skipped--;
++		else if (delta != 0)
++			state->dot_end = -1;
++	}
++
+ 	/* And lex. */
+ 	lexresult = yylex();
+ 
+ 	/* Update static vars back to the state struct */
+ 	state->start_state = YY_START;
++	state->scan_end_len = query_buf->len;
+ 
+ 	/*
+ 	 * Check termination state and return appropriate result info.
+@@ -1488,6 +1542,8 @@ psql_scan_reset(PsqlScanState state)
+ 	state->dolqstart = NULL;
+ 	state->copy_stdin_count = 0;
+ 	state->init_idents_count = 0;
++	state->dot_end = -1;
++	state->scan_end_len = 0;
+ }
+ 
+ /*
+diff --git a/src/test/regress/expected/copy2.out b/src/test/regress/expected/copy2.out
+index 816fa77..4ddfe93 100644
+--- a/src/test/regress/expected/copy2.out
++++ b/src/test/regress/expected/copy2.out
+@@ -290,6 +290,48 @@ select * from check_con_tbl;
+    
+ (2 rows)
+ 
++-- keyword table name after a schema qualifier: psql must still see COPY FROM STDIN
++CREATE TABLE public."from" (a int);
++COPY public.from FROM STDIN;
++-- should fail, and psql must skip the data
++COPY public.from (xyz) FROM STDIN;
++ERROR:  column "xyz" of relation "from" does not exist
++COPY public . from FROM STDIN;
++COPY public./* comment */from FROM STDIN;
++COPY public. /* outer /* nested */ comment */ from FROM STDIN;
++-- comment delimiters that overlap ("*/*") must not hide the real FROM
++COPY public."from" /* outer /* middle ./* inner */* middle */ outer */ FROM STDIN;
++-- ... nor let a failing COPY's data run as commands
++COPY public."from" (xyz) /* a ./* b */* c */ FROM STDIN;
++ERROR:  column "xyz" of relation "from" does not exist
++-- the qualified name may continue on the next input line
++COPY public.
++from FROM STDIN;
++COPY public. -- line comment
++from FROM STDIN;
++COPY public. /* comment
++spanning lines */ from FROM STDIN;
++COPY public.
++\set copy2_dummy 1
++from FROM STDIN;
++COPY public.
++from (xyz) FROM STDIN;
++ERROR:  column "xyz" of relation "from" does not exist
++SELECT * FROM public."from";
++ a  
++----
++  1
++  3
++  4
++  5
++  6
++  8
++  9
++ 10
++ 11
++(9 rows)
++
++DROP TABLE public."from";
+ DROP TABLE x, y;
+ DROP FUNCTION fn_x_before();
+ DROP FUNCTION fn_x_after();
+diff --git a/src/test/regress/sql/copy2.sql b/src/test/regress/sql/copy2.sql
+index 5894fc0..4248e87 100644
+--- a/src/test/regress/sql/copy2.sql
++++ b/src/test/regress/sql/copy2.sql
+@@ -199,6 +199,57 @@ copy check_con_tbl from stdin;
+ \.
+ select * from check_con_tbl;
+ 
++-- keyword table name after a schema qualifier: psql must still see COPY FROM STDIN
++CREATE TABLE public."from" (a int);
++COPY public.from FROM STDIN;
++1
++\.
++-- should fail, and psql must skip the data
++COPY public.from (xyz) FROM STDIN;
++2
++\.
++COPY public . from FROM STDIN;
++3
++\.
++COPY public./* comment */from FROM STDIN;
++4
++\.
++COPY public. /* outer /* nested */ comment */ from FROM STDIN;
++5
++\.
++-- comment delimiters that overlap ("*/*") must not hide the real FROM
++COPY public."from" /* outer /* middle ./* inner */* middle */ outer */ FROM STDIN;
++6
++\.
++-- ... nor let a failing COPY's data run as commands
++COPY public."from" (xyz) /* a ./* b */* c */ FROM STDIN;
++7
++\.
++-- the qualified name may continue on the next input line
++COPY public.
++from FROM STDIN;
++8
++\.
++COPY public. -- line comment
++from FROM STDIN;
++9
++\.
++COPY public. /* comment
++spanning lines */ from FROM STDIN;
++10
++\.
++COPY public.
++\set copy2_dummy 1
++from FROM STDIN;
++11
++\.
++COPY public.
++from (xyz) FROM STDIN;
++12
++\.
++SELECT * FROM public."from";
++DROP TABLE public."from";
++
+ DROP TABLE x, y;
+ DROP FUNCTION fn_x_before();
+ DROP FUNCTION fn_x_after();

@@ -63,7 +63,7 @@ Summary: PostgreSQL client programs
 Name: postgresql
 %global majorversion 9.2
 Version: 9.2.24
-Release: 10.1%{?dist}
+Release: 10.2%{?dist}
 
 # The PostgreSQL license is very similar to other MIT licenses, but the OSI
 # recognizes it as an independent license, so we do as well.
@@ -215,6 +215,17 @@ Patch142: CVE-2026-116332.patch
 Patch143: CVE-2026-116306.patch
 Patch144: CVE-2026-120141.patch
 Patch145: CVE-2026-120139.patch
+Patch146: CVE-2024-10978.patch
+Patch147: CVE-2026-6470.patch
+Patch148: CVE-2026-6467.patch
+Patch149: CVE-2026-116335.patch
+Patch150: CVE-2025-8714.patch
+Patch151: CVE-2026-116330.patch
+Patch152: CVE-2026-6464.patch
+Patch153: CVE-2026-6473.patch
+Patch154: CVE-2026-2006.patch
+Patch155: CVE-2026-116326.patch
+Patch156: postgresql-psql-copy-qualified-name.patch
 
 BuildRequires: perl(ExtUtils::MakeMaker) glibc-devel bison flex gawk help2man
 BuildRequires: perl(ExtUtils::Embed), perl-devel
@@ -508,6 +519,22 @@ benchmarks.
 %patch143 -p1
 %patch144 -p1
 %patch145 -p1
+%patch146 -p1
+%patch147 -p1
+%patch148 -p1
+%patch149 -p1
+%patch150 -p1
+%patch151 -p1
+%patch152 -p1
+%patch153 -p1
+%patch154 -p1
+%patch155 -p1
+%patch156 -p1
+
+# Some patches change the SGML documentation sources.  Mark the prebuilt HTML
+# and man pages from the tarball as up to date, because rebuilding them needs
+# the DocBook/jade toolchain, which is not in BuildRequires.
+touch doc/src/sgml/html-stamp doc/src/sgml/man-stamp
 
 # We used to run autoconf here, but there's no longer any real need to,
 # since Postgres ships with a reasonably modern configure script.
@@ -1305,6 +1332,20 @@ fi
 %endif
 
 %changelog
+* Wed Dec 30 2026 Jeff Uphoff <juphoff@ciq.com> - 9.2.24-10.2
+- Fix CVE-2024-10978: SET ROLE and SET SESSION AUTHORIZATION reset to wrong user
+- Fix CVE-2026-6470: missing USAGE privilege checks on types
+- Fix CVE-2026-6467: CREATE EXTENSION schema rename attack
+- Fix CVE-2026-116335: type confusion in operator commutator and negator links
+- Fix CVE-2025-8714: psql meta-command injection through pg_dump output
+- Fix CVE-2026-116330: psql meta-command injection through tar-format dumps
+- Fix CVE-2026-6464: psql runs in-line COPY data as commands after a failure
+- Fix CVE-2026-6473: integer overflows in allocation size calculations
+- Fix CVE-2026-2006: missing validation of multibyte character length
+- Fix CVE-2026-116326: PL/Perl errors thrown by tied or magical Perl values
+- Keep psql COPY FROM STDIN detection working for keyword table names
+  after a schema qualifier
+
 * Fri Dec 11 2026 Jeff Uphoff <juphoff@ciq.com> - 9.2.24-10.1
 - Fix CVE-2021-23214
 - Fix CVE-2021-23222
